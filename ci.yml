@@ -1,0 +1,134 @@
+name: CI / CD - Ros & May Atelier Dulce
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+# Permisos requeridos para desplegar en GitHub Pages
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Permite una sola ejecución simultánea de despliegue
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  # -------------------------------------------------------------
+  # FASE 1: CI (Integración Continua) - Verificación y Calidad
+  # -------------------------------------------------------------
+  validate:
+    name: 🔍 Validación e Integridad del Código
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Clonar repositorio
+        uses: actions/checkout@v4
+
+      - name: 📁 Verificar estructura de archivos requeridos
+        run: |
+          echo "Verificando archivos obligatorios del sitio..."
+          required_files=(
+            "index.html"
+            "css/styles.css"
+            "js/script.js"
+            "assets/images/logo.svg"
+            "assets/images/roscelis.svg"
+            "assets/images/maykelis.svg"
+            "assets/images/cake-wedding-luxury.svg"
+            "assets/images/cake-vintage-pink.svg"
+            "assets/images/cake-drip-chocolate.svg"
+            "assets/images/cake-berries-cream.svg"
+            "assets/images/cake-bento-sweet.svg"
+            "assets/images/cake-macaron-tower.svg"
+            "assets/images/cake-velvet-gold.svg"
+            "assets/images/cake-citrus-meringue.svg"
+          )
+          
+          missing=0
+          for file in "${required_files[@]}"; do
+            if [ ! -f "$file" ]; then
+              echo "❌ Error: Falta el archivo obligatorio '$file'"
+              missing=$((missing + 1))
+            else
+              echo "✅ Presente: $file"
+            fi
+          done
+          
+          if [ $missing -gt 0 ]; then
+            echo "Total de archivos faltantes: $missing"
+            exit 1
+          fi
+          echo "¡Todos los archivos estructurales están presentes!"
+
+      - name: ⚙️ Validar sintaxis de JavaScript (Vanilla JS)
+        run: |
+          echo "Comprobando sintaxis de JavaScript..."
+          node -c js/script.js
+          echo "✅ Sintaxis de JavaScript correcta (sin errores de compilación)."
+
+      - name: 🌐 Validar HTML básico y referencias locales
+        run: |
+          echo "Comprobando enlaces internos y referencias en index.html..."
+          # Verifica que las referencias locales en index.html existan en el repositorio
+          python3 -c "
+          import re, os, sys
+          
+          with open('index.html', 'r', encoding='utf-8') as f:
+              content = f.read()
+          
+          # Buscar archivos locales referenciados en href y src
+          links = re.findall(r'(?:href|src)=[\"\']([^\"\'#:]+)[\"\']', content)
+          missing = []
+          for link in links:
+              # Ignorar enlaces externos o anclas
+              if link.startswith('http') or link.startswith('//') or link.startswith('mailto') or link.startswith('tel') or link.startswith('data:'):
+                  continue
+              # Limpiar parámetros de consulta si los hay
+              clean_path = link.split('?')[0]
+              if not os.path.exists(clean_path):
+                  missing.append(clean_path)
+          
+          if missing:
+              print('❌ Archivos referenciados en index.html no encontrados:')
+              for m in missing:
+                  print('  -', m)
+              sys.exit(1)
+          else:
+              print('✅ Todos los recursos locales referenciados en index.html existen en el proyecto.')
+          "
+
+  # -------------------------------------------------------------
+  # FASE 2: CD (Despliegue Continuo a GitHub Pages)
+  # Solo se ejecuta en push a la rama 'main' si la validación pasó
+  # -------------------------------------------------------------
+  deploy:
+    name: 🚀 Despliegue en GitHub Pages
+    needs: validate
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Clonar repositorio
+        uses: actions/checkout@v4
+
+      - name: ⚙️ Configurar GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: 📦 Empaquetar artefacto para Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "."
+
+      - name: 🚀 Desplegar a GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
